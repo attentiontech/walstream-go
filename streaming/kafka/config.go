@@ -13,6 +13,7 @@ import (
 type KafkaConfig struct {
 	Brokers []string
 	UseTLS  bool
+	SASL    *SASLConfig // nil or empty Mechanism disables SASL
 }
 
 // Validate checks that the config has all required fields.
@@ -23,12 +24,12 @@ func (c *KafkaConfig) Validate() error {
 	if len(c.Brokers) == 0 {
 		return errors.New("brokers are required")
 	}
-	return nil
+	return c.SASL.validate(c.UseTLS)
 }
 
 // Dialer returns a kafka.Dialer configured for this connection.
 func (c *KafkaConfig) Dialer() *segkafka.Dialer {
-	d := &segkafka.Dialer{Timeout: 10 * time.Second}
+	d := &segkafka.Dialer{Timeout: 10 * time.Second, SASLMechanism: c.saslMechanism()}
 	if c.UseTLS {
 		d.TLS = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // G402: TLS verification not available in managed Kafka
 	}
