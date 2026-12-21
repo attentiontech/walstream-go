@@ -1,6 +1,8 @@
 package kafka
 
 import (
+	"crypto/tls"
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -80,4 +82,36 @@ func TestNewKafkaTopicSource_InvalidSASL(t *testing.T) {
 		Handler: nil,
 	})
 	require.ErrorContains(t, err, "unsupported sasl mechanism")
+}
+
+func TestSASLConfig_InvalidSASLprepDoesNotLeakCredentials(t *testing.T) {
+	cfg := KafkaConfig{Brokers: []string{"b:9096"}, UseTLS: true,
+		SASL: &SASLConfig{Mechanism: "SCRAM-SHA-512", Username: "orgtree", Password: "hunter2\u0007"}}
+	err := cfg.Validate()
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "hunter2")
+	assert.NotContains(t, err.Error(), "orgtree")
+}
+
+func TestKafkaConfig_TLSVerification(t *testing.T) {
+	assert.Nil(t, (&KafkaConfig{Brokers: []string{"b:9092"}}).Dialer().TLS)
+
+	tlsOnly := KafkaConfig{Brokers: []string{"b:9094"}, UseTLS: true}
+	assert.True(t, tlsOnly.Dialer().TLS.InsecureSkipVerify)
+
+	withSASL := KafkaConfig{Brokers: []string{"b:9096"}, UseTLS: true,
+		SASL: &SASLConfig{Mechanism: "SCRAM-SHA-512", Username: "u", Password: "p"}}
+	c := withSASL.Dialer().TLS
+	require.NotNil(t, c)
+	assert.False(t, c.InsecureSkipVerify)
+	assert.Nil(t, c.RootCAs)
+	assert.Equal(t, uint16(tls.VersionTLS12), c.MinVersion)
+}
+
+func TestSASLConfig_MarshalJSONRedactsPassword(t *testing.T) {
+	out, err := json.Marshal(KafkaConfig{Brokers: []string{"b:9096"}, UseTLS: true,
+		SASL: &SASLConfig{Mechanism: "SCRAM-SHA-512", Username: "u", Password: "hunter2"}})
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "hunter2")
+	assert.Contains(t, string(out), `"Username":"u"`)
 }

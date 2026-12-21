@@ -29,11 +29,19 @@ func (c *KafkaConfig) Validate() error {
 
 // Dialer returns a kafka.Dialer configured for this connection.
 func (c *KafkaConfig) Dialer() *segkafka.Dialer {
-	d := &segkafka.Dialer{Timeout: 10 * time.Second, SASLMechanism: c.saslMechanism()}
-	if c.UseTLS {
-		d.TLS = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // G402: TLS verification not available in managed Kafka
+	return &segkafka.Dialer{Timeout: 10 * time.Second, TLS: c.tlsConfig(), SASLMechanism: c.saslMechanism()}
+}
+
+func (c *KafkaConfig) tlsConfig() *tls.Config {
+	if !c.UseTLS {
+		return nil
 	}
-	return d
+	if c.SASL.enabled() {
+		// Credentials go over this connection, so the broker must be verified.
+		// kafka-go fills ServerName from the broker address.
+		return &tls.Config{MinVersion: tls.VersionTLS12}
+	}
+	return &tls.Config{InsecureSkipVerify: true} //nolint:gosec // G402: TLS verification not available in managed Kafka
 }
 
 // prefixTopic prepends the prefix to the topic name with a dot separator.

@@ -2,6 +2,7 @@ package kafka
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -28,6 +29,14 @@ func (s SASLConfig) String() string {
 }
 
 func (s SASLConfig) GoString() string { return s.String() }
+
+func (s SASLConfig) MarshalJSON() ([]byte, error) {
+	type plain SASLConfig
+	if s.Password != "" {
+		s.Password = "[REDACTED]"
+	}
+	return json.Marshal(plain(s))
+}
 
 func (s *SASLConfig) enabled() bool {
 	return s != nil && s.Mechanism != ""
@@ -66,7 +75,8 @@ func (s *SASLConfig) mechanism() (sasl.Mechanism, error) {
 	}
 	m, err := scram.Mechanism(algo, s.Username, s.Password)
 	if err != nil {
-		return nil, fmt.Errorf("sasl: %w", err)
+		// The library error embeds the raw username and password.
+		return nil, errors.New("sasl: username or password is not valid SASLprep")
 	}
 	return m, nil
 }
